@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualizator Algoritmi de Sortare</title>
+    <!-- Includem Tailwind CSS pentru stilizare rapidă -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Stiluri de bază pentru barele de sortare */
+        .bar-container {
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            height: 450px; /* Înălțime fixă pentru containerul barelor */
+            padding: 1rem;
+            background-color: #1a202c; /* Gri închis pentru fundal */
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+        }
+        .bar {
+            /* width: 10px; */ /* Lățimea este acum setată dinamic de JS */
+            margin: 0 1px;
+            display: inline-block;
+            background-color: #4A90E2; /* Albastru standard */
+            transition: background-color 0.1s ease, opacity 0.2s ease;
+        }
+        
+        /* Stare specială pentru 'j' (scanner) */
+        .pointer-j {
+            background-color: #F5A623; /* Portocaliu */
+        }
+
+        /* Stare specială pentru 'i' (zidul) */
+        .pointer-i {
+            background-color: #17a2b8; /* Cyan / Teal */
+        }
+        
+        /* Stare specială pentru pivot */
+        .pivot {
+            background-color: #D0021B; /* Roșu */
+        }
+        
+        /* Stare specială pentru elementele sortate */
+        .sorted {
+            background-color: #7ED321; /* Verde */
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white font-sans flex items-center justify-center min-h-screen">
+
+    <div class="container mx-auto p-8 max-w-5xl text-center">
+        <h1 class="text-4xl font-bold mb-6">Visualizator Algoritmi de Sortare</h1>
+        
+        <!-- Panoul de control -->
+        <div class="controls bg-gray-800 p-6 rounded-lg shadow-xl mb-6 flex flex-wrap justify-center items-center gap-4">
+            <button id="reset" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-all duration-150">
+                Generează Vector Nou
+            </button>
+            <div class="flex items-center gap-2 text-lg">
+                <label for="arraySize" class="whitespace-nowrap">Nr. Elemente:</label>
+                <input type="number" id="arraySize" min="10" max="300" value="70" class="w-24 bg-gray-700 text-white py-1 px-2 rounded-lg shadow-inner">
+            </div>
+            <button id="bubble" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-all duration-150">
+                Rulează Bubble Sort
+            </button>
+            <button id="quick" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-all duration-150">
+                Rulează Quicksort
+            </button>
+            
+            <div class="flex items-center gap-2 text-lg">
+                <label for="speed">Viteză:</label>
+                <input type="range" id="speed" min="10" max="500" value="100" class="w-48">
+            </div>
+        </div>
+        
+        <!-- Containerul pentru barele de sortare -->
+        <div id="bar-container" class="bar-container">
+            <!-- Barele vor fi generate de JavaScript -->
+        </div>
+    </div>
+
+    <script>
+        // --- Variabile Globale ---
+        let array = [];
+        const container = document.getElementById('bar-container');
+        const speedSlider = document.getElementById('speed');
+        const sizeInput = document.getElementById('arraySize'); // Am adăugat input-ul
+        const resetButton = document.getElementById('reset');
+        const bubbleButton = document.getElementById('bubble');
+        const quickButton = document.getElementById('quick');
+        let isSorting = false;
+
+        // --- Funcții Utilitare ---
+        
+        /** Generează un număr aleatoriu într-un interval */
+        function randomIntFromInterval(min, max) {
+            return Math.floor(Math.random() * (max - min + 1) + min);
+        }
+
+        /** Oprește execuția pentru 'ms' milisecunde */
+        function sleep() {
+            // Inversăm valoarea slider-ului, deoarece un slider mai mare înseamnă viteză mai MARE (delay mai MIC)
+            const maxDelay = 510; // Valoarea maximă a slider-ului + 10
+            const delay = maxDelay - speedSlider.value;
+            return new Promise(resolve => setTimeout(resolve, delay));
+        }
+
+        /** Activează/Dezactivează butoanele în timpul sortării */
+        function toggleButtons(enable) {
+            isSorting = !enable;
+            resetButton.disabled = !enable;
+            bubbleButton.disabled = !enable;
+            quickButton.disabled = !enable;
+            resetButton.classList.toggle('opacity-50', !enable);
+            bubbleButton.classList.toggle('opacity-50', !enable);
+            quickButton.classList.toggle('opacity-50', !enable);
+        }
+
+        // --- Funcții de Bază ---
+
+        /** Inițializează și generează un nou vector */
+        function initArray() {
+            if (isSorting) return; // Nu genera un vector nou dacă se sortează
+            
+            let numBars = parseInt(sizeInput.value); // Citim valoarea din input
+            
+            // Validare input
+            if (numBars <= 0 || isNaN(numBars)) {
+                numBars = 70;
+                sizeInput.value = "70";
+            }
+            if (numBars > 300) { // O limită rezonabilă pentru performanță
+                numBars = 300;
+                sizeInput.value = "300";
+            }
+            
+            array = [];
+            for (let i = 0; i < numBars; i++) {
+                array.push(randomIntFromInterval(10, 440)); // Înălțimea maximă e 440px
+            }
+            drawArray();
+        }
+
+        /** Desenează starea curentă a vectorului pe ecran */
+        function drawArray(highlightIndices = {}, sortedIndices = [], low = -1, high = -1) {
+            container.innerHTML = ''; // Curățăm containerul
+            const sortedSet = new Set(sortedIndices);
+            
+            // Calculăm lățimea barelor dinamic
+            const containerWidth = container.offsetWidth;
+            const margin = 1; // 1px pe fiecare parte
+            const barWidth = (containerWidth / array.length) - (margin * 2);
+            const finalBarWidth = Math.max(1, Math.floor(barWidth)); // Asigurăm lățime minimă
+            
+            // Setăm marginile direct în stil pentru a se potrivi
+            const barMargin = (barWidth < 2) ? 0 : margin; // Fără margine dacă barele sunt prea înguste
+
+            for (let i = 0; i < array.length; i++) {
+                const bar = document.createElement('div');
+                bar.style.height = `${array[i]}px`;
+                bar.style.width = `${finalBarWidth}px`; // Setăm lățimea dinamic
+                bar.style.margin = `0 ${barMargin}px`; // Setăm marginile dinamic
+                bar.classList.add('bar');
+
+                // Aplicăm culorile de stare
+                if (sortedSet.has(i)) {
+                    bar.classList.add('sorted');
+                } else if (highlightIndices.pivot === i) {
+                    bar.classList.add('pivot');
+                } else if (highlightIndices.i === i) {
+                    bar.classList.add('pointer-i');
+                } else if (highlightIndices.j === i) {
+                    bar.classList.add('pointer-j');
+                }
+                
+                // Estompăm barele care nu sunt în sub-vectorul curent
+                if (low !== -1 && (i < low || i > high) && !sortedSet.has(i)) {
+                    bar.classList.add('opacity-30');
+                } else if (!sortedSet.has(i)) {
+                    bar.classList.add('opacity-100'); // Asigurăm opacitate normală pentru cele active
+                }
+                
+                container.appendChild(bar);
+            }
+        }
+        
+        // --- Algoritmi de Sortare (cu vizualizare) ---
+
+        /** BUBBLE SORT */
+        async function bubbleSort() {
+            toggleButtons(false);
+            let n = array.length;
+            let sortedIndices = [];
+
+            for (let i = 0; i < n - 1; i++) {
+                let swapped = false;
+                for (let j = 0; j < n - i - 1; j++) {
+                    // Evidențiem elementele comparate
+                    // Trecem 0 și n-1 ca limite, ca să nu estompăm nimic
+                    drawArray({ compare: [j, j + 1] }, sortedIndices, 0, n - 1);
+                    await sleep();
+
+                    if (array[j] > array[j + 1]) {
+                        // Swap
+                        [array[j], array[j + 1]] = [array[j + 1], array[j]];
+                        swapped = true;
+
+                        // Re-desenăm după swap
+                        drawArray({ compare: [j, j + 1] }, sortedIndices, 0, n - 1);
+                        await sleep();
+                    }
+                }
+                // Elementul de la finalul parcurgerii este sortat
+                sortedIndices.push(n - 1 - i);
+                if (!swapped) break; // Optimizare: dacă nu s-a făcut swap, e sortat
+            }
+            // Adăugăm și elementele rămase (care sunt deja sortate)
+            for (let i = 0; i < n - sortedIndices.length; i++) {
+                sortedIndices.push(i);
+            }
+            
+            drawArray({}, sortedIndices); // Afișare finală
+            toggleButtons(true);
+        }
+
+        /** QUICKSORT */
+        async function quickSort() {
+            toggleButtons(false);
+            let sortedIndicesSet = new Set();
+            
+            await quickSortRecursive(0, array.length - 1, sortedIndicesSet);
+            
+            drawArray({}, Array.from(Array(array.length).keys())); // Afișare finală (totul verde)
+            toggleButtons(true);
+        }
+
+        async function quickSortRecursive(low, high, sortedIndicesSet) {
+            if (low > high) {
+                return;
+            }
+            if (low === high) {
+                // Dacă vectorul are 1 element, e sortat
+                sortedIndicesSet.add(low);
+                drawArray({}, Array.from(sortedIndicesSet), low, high);
+                await sleep();
+                return;
+            }
+            
+            let pivotIndex = await partition(low, high, sortedIndicesSet);
+            sortedIndicesSet.add(pivotIndex); // Pivotul este acum la locul lui
+            
+            // Apeluri recursive în paralel (pentru vizualizare)
+            await Promise.all([
+                quickSortRecursive(low, pivotIndex - 1, sortedIndicesSet),
+                quickSortRecursive(pivotIndex + 1, high, sortedIndicesSet)
+            ]);
+        }
+
+        async function partition(low, high, sortedIndicesSet) {
+            let pivot = array[high];
+            let i = low - 1; // "zidul"
+            
+            // Evidențiem pivotul și sub-vectorul activ
+            drawArray({ pivot: high }, Array.from(sortedIndicesSet), low, high);
+            await sleep();
+
+            for (let j = low; j < high; j++) {
+                // Evidențiem 'j' (scanner) și 'i' (zidul)
+                drawArray({ pivot: high, i: i, j: j }, Array.from(sortedIndicesSet), low, high);
+                await sleep();
+
+                if (array[j] < pivot) {
+                    i++;
+                    // Swap
+                    [array[i], array[j]] = [array[j], array[i]];
+                    
+                    // Re-desenăm după swap
+                    drawArray({ pivot: high, i: i, j: j }, Array.from(sortedIndicesSet), low, high);
+                    await sleep();
+                }
+            }
+            
+            // Pasul final: punem pivotul la locul lui
+            [array[i + 1], array[high]] = [array[high], array[i + 1]];
+            
+            // Afișăm starea finală a partiției
+            drawArray({}, Array.from(sortedIndicesSet), low, high);
+            await sleep();
+            
+            return i + 1; // Returnăm poziția finală a pivotului
+        }
+
+
+        // --- Inițializare și Event Listeners ---
+        resetButton.addEventListener('click', initArray);
+        bubbleButton.addEventListener('click', bubbleSort);
+        quickButton.addEventListener('click', quickSort);
+        
+        // Generăm vectorul inițial la încărcarea paginii
+        document.addEventListener('DOMContentLoaded', initArray);
+        // Regenerăm vectorul dacă se redimensionează fereastra
+        window.addEventListener('resize', initArray);
+
+    </script>
+</body>
+</html>
